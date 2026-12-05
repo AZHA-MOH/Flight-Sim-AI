@@ -1,0 +1,2268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AeroSim 3D — Flight Simulator</title>
+    <!-- Tailwind CSS for HUD & panel UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;600;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050914;
+            font-family: 'Inter', sans-serif;
+        }
+
+        #sim-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        .hud-font {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .glass-panel {
+            background: rgba(10, 18, 30, 0.72);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        .hud-glow {
+            text-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+        }
+
+        .hud-green {
+            color: #4ade80;
+            text-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+        }
+
+        /* Time-of-day segmented buttons */
+        .env-btn {
+            padding: 6px 12px;
+            border-radius: 9px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: #94a3b8;
+            background: transparent;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+        .env-btn:hover {
+            color: #e2e8f0;
+            background: rgba(56, 189, 248, 0.12);
+        }
+        .env-btn.active {
+            color: #0b1220;
+            background: linear-gradient(180deg, #7dd3fc, #38bdf8);
+            border-color: rgba(125, 211, 252, 0.9);
+            box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.6);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.4);
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(56, 189, 248, 0.7);
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+    <a href="index.html" style="position:fixed;right:16px;bottom:16px;z-index:60;padding:9px 14px;border:1px solid #5ba3d1;border-radius:8px;background:#1b4c72;color:#fff;text-decoration:none;font:600 14px system-ui,sans-serif">Go back</a>
+
+    <!-- 3D Viewport Canvas -->
+    <canvas id="sim-canvas"></canvas>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md transition-opacity duration-500">
+        <div class="glass-panel max-w-lg w-full mx-4 p-8 rounded-2xl text-center border border-sky-400/40">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-sky-500/20 border border-sky-400/50 mb-4 text-sky-400">
+                <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                </svg>
+            </div>
+            <h1 class="text-3xl font-bold tracking-tight text-white mb-2">AeroSim <span class="text-sky-400">3D</span></h1>
+            <p class="text-slate-300 text-sm mb-5 leading-relaxed">
+                Aerodynamic flight model with stall recovery, ground friction, an afterburner, five glowing race gates and a full day-to-night lighting cycle.
+            </p>
+            <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-left text-xs hud-font bg-slate-900/80 p-4 rounded-xl border border-slate-700/70 mb-5">
+                <div><span class="text-sky-400 font-bold">W / S</span> : Pitch Down / Up</div>
+                <div><span class="text-sky-400 font-bold">A / D</span> : Roll Left / Right</div>
+                <div><span class="text-sky-400 font-bold">Q / E</span> : Rudder</div>
+                <div><span class="text-sky-400 font-bold">SHIFT</span> : Afterburner</div>
+                <div><span class="text-sky-400 font-bold">= / -</span> : Throttle Up / Down</div>
+                <div><span class="text-sky-400 font-bold">G</span> : Landing Gear</div>
+                <div><span class="text-sky-400 font-bold">F</span> : Wing Flaps</div>
+                <div><span class="text-sky-400 font-bold">B</span> : Wheel Brakes</div>
+                <div><span class="text-sky-400 font-bold">C</span> : Camera View</div>
+                <div><span class="text-sky-400 font-bold">R</span> : Reset to Runway</div>
+            </div>
+            <button id="btn-launch" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-base shadow-lg shadow-sky-500/30 transition transform active:scale-95 cursor-pointer">
+                ENGAGE SYSTEMS &amp; TAKE OFF
+            </button>
+        </div>
+    </div>
+
+    <!-- Top Bar: status (left) and environment switch (right) -->
+    <div class="fixed top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
+
+        <div class="flex flex-col gap-2 pointer-events-auto">
+            <div class="glass-panel px-3.5 py-2 rounded-xl flex items-center gap-3">
+                <span class="font-bold text-sm tracking-wider text-sky-400">AEROSIM 3D</span>
+                <span class="text-slate-600">|</span>
+                <div class="hud-font text-[11px] text-slate-400">
+                    GATE <span id="hud-cp" class="text-white font-bold">0 / 5</span>
+                </div>
+                <span class="text-slate-600">|</span>
+                <div class="hud-font text-[11px] text-slate-400">
+                    <span id="hud-mode" class="text-sky-300 font-semibold">DAY</span>
+                </div>
+            </div>
+
+            <!-- Systems toggles (controls, not telemetry) -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <button id="pill-gear" class="glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-emerald-300 border-emerald-400/40 cursor-pointer">
+                    GEAR DOWN
+                </button>
+                <button id="pill-flaps" class="glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 cursor-pointer">
+                    FLAPS 0
+                </button>
+                <button id="pill-brake" class="glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 cursor-pointer">
+                    BRAKES
+                </button>
+                <button id="pill-ab" class="glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 border-orange-400/30 cursor-pointer">
+                    A/B
+                </button>
+            </div>
+        </div>
+
+        <div class="flex flex-col items-end gap-2 pointer-events-auto">
+            <!-- Day / Sunset / Night -->
+            <div class="glass-panel p-1 rounded-xl flex items-center gap-1">
+                <button id="env-day" class="env-btn active" title="Daytime lighting">DAY</button>
+                <button id="env-sunset" class="env-btn" title="Sunset lighting">SUNSET</button>
+                <button id="env-night" class="env-btn" title="Night lighting + runway lights">NIGHT</button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <button id="btn-cam" class="glass-panel hover:bg-sky-500/20 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer">
+                    🎥 CHASE
+                </button>
+                <button id="btn-mouse-yoke" class="glass-panel hover:bg-sky-500/20 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer">
+                    🕹️ Mouse Yoke: <span id="yoke-label" class="text-slate-400">OFF</span>
+                </button>
+                <button id="btn-audio" class="glass-panel hover:bg-sky-500/20 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer">
+                    🔊
+                </button>
+                <button id="btn-reset" class="glass-panel hover:bg-amber-500/20 border-amber-400/40 text-amber-300 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer">
+                    ↺ Reset
+                </button>
+                <button id="btn-toggle-mod" class="bg-sky-500/90 hover:bg-sky-400 text-slate-950 font-bold px-3.5 py-2 rounded-xl text-xs shadow-lg shadow-sky-500/25 transition cursor-pointer">
+                    ⚡ Mods
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Attitude Indicator (no debug arcs, no redundant text) -->
+    <div id="center-hud" class="fixed inset-0 z-10 pointer-events-none flex items-center justify-center">
+        <div class="relative w-72 h-72 sm:w-80 sm:h-80 flex items-center justify-center">
+            <svg id="horizon-svg" class="w-full h-full overflow-visible opacity-90" viewBox="-150 -150 300 300">
+                <defs>
+                    <clipPath id="hud-clip">
+                        <circle cx="0" cy="0" r="112" />
+                    </clipPath>
+                </defs>
+
+                <g clip-path="url(#hud-clip)">
+                    <g id="horizon-ladder">
+                        <line x1="-140" y1="0" x2="-34" y2="0" stroke="#38bdf8" stroke-width="2" />
+                        <line x1="34" y1="0" x2="140" y2="0" stroke="#38bdf8" stroke-width="2" />
+                        <line x1="-45" y1="-34" x2="45" y2="-34" stroke="rgba(56,189,248,0.6)" stroke-width="1.2" />
+                        <text x="50" y="-31" fill="#38bdf8" font-size="9" font-family="JetBrains Mono">10</text>
+                        <line x1="-55" y1="-68" x2="55" y2="-68" stroke="rgba(56,189,248,0.6)" stroke-width="1.2" />
+                        <text x="60" y="-65" fill="#38bdf8" font-size="9" font-family="JetBrains Mono">20</text>
+                        <line x1="-45" y1="34" x2="45" y2="34" stroke="rgba(251,191,36,0.6)" stroke-width="1.2" stroke-dasharray="4 3" />
+                        <text x="50" y="37" fill="#fbbf24" font-size="9" font-family="JetBrains Mono">-10</text>
+                        <line x1="-55" y1="68" x2="55" y2="68" stroke="rgba(251,191,36,0.6)" stroke-width="1.2" stroke-dasharray="4 3" />
+                        <text x="60" y="71" fill="#fbbf24" font-size="9" font-family="JetBrains Mono">-20</text>
+                    </g>
+                </g>
+
+                <!-- Fixed bore-sight reticle -->
+                <path d="M -28 0 L -10 0 L -5 6 L 0 0 L 5 6 L 10 0 L 28 0" fill="none" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
+                <circle cx="0" cy="0" r="2" fill="#4ade80"/>
+            </svg>
+
+            <div id="hud-warning" class="hidden absolute -bottom-8 px-4 py-1 rounded-full bg-red-600/90 border border-red-300 text-white font-bold text-xs tracking-widest hud-font animate-pulse">
+                STALL
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Telemetry: Airspeed · Altitude · Vertical Speed · G-Force · Throttle -->
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+        <div class="glass-panel px-3 py-2.5 rounded-2xl flex items-stretch gap-0 pointer-events-auto">
+
+            <div class="px-4 flex flex-col justify-center min-w-[104px]">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Airspeed</div>
+                <div class="hud-font text-2xl font-bold text-sky-400 hud-glow leading-tight">
+                    <span id="hud-speed">0</span><span class="text-[10px] font-normal text-slate-400 ml-1">KTS</span>
+                </div>
+            </div>
+
+            <div class="w-px bg-slate-700/70 my-1"></div>
+
+            <div class="px-4 flex flex-col justify-center min-w-[116px]">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Altitude</div>
+                <div class="hud-font text-2xl font-bold hud-green leading-tight">
+                    <span id="hud-alt">0</span><span class="text-[10px] font-normal text-slate-400 ml-1">FT</span>
+                </div>
+            </div>
+
+            <div class="w-px bg-slate-700/70 my-1"></div>
+
+            <div class="px-4 flex flex-col justify-center min-w-[96px]">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Vertical</div>
+                <div class="hud-font text-xl font-bold text-slate-200 leading-tight">
+                    <span id="hud-vspeed">+0</span><span class="text-[10px] font-normal text-slate-400 ml-1">FPM</span>
+                </div>
+            </div>
+
+            <div class="w-px bg-slate-700/70 my-1"></div>
+
+            <div class="px-4 flex flex-col justify-center min-w-[74px]">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">G-Force</div>
+                <div class="hud-font text-xl font-bold text-slate-100 leading-tight">
+                    <span id="hud-gforce">1.0</span><span class="text-[10px] font-normal text-slate-400 ml-1">G</span>
+                </div>
+            </div>
+
+            <div class="w-px bg-slate-700/70 my-1"></div>
+
+            <div class="px-4 flex flex-col justify-center w-[168px]">
+                <div class="flex justify-between items-baseline text-[9px] uppercase tracking-[0.14em] text-slate-400">
+                    <span>Throttle</span>
+                    <span id="hud-thr-val" class="hud-font text-white font-bold text-[11px]">0%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700 my-1">
+                    <div id="hud-thr-bar" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400" style="width: 0%"></div>
+                </div>
+                <div class="flex gap-1">
+                    <button id="btn-thr-down" class="flex-1 bg-slate-800 hover:bg-slate-700 text-[9px] py-0.5 rounded text-slate-300 cursor-pointer">−</button>
+                    <button id="btn-thr-up" class="flex-1 bg-slate-800 hover:bg-slate-700 text-[9px] py-0.5 rounded text-slate-300 cursor-pointer">+</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed top-24 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+    <!-- Modding Console Drawer -->
+    <div id="mod-drawer" class="fixed top-24 right-3 bottom-24 w-full max-w-md z-30 glass-panel rounded-2xl flex flex-col overflow-hidden transform translate-x-[120%] transition-transform duration-300 border border-sky-400/50">
+        <div class="px-4 py-3 bg-slate-900/90 border-b border-slate-700/80 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <h2 class="font-bold text-sm text-white">Live Modding Console</h2>
+            </div>
+            <button id="btn-close-mod" class="text-slate-400 hover:text-white text-lg leading-none px-2 cursor-pointer">&times;</button>
+        </div>
+
+        <div class="p-3 bg-slate-900/50 border-b border-slate-800">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-400 mb-2">Runtime add-ons</div>
+            <div class="flex flex-wrap gap-1.5">
+                <button onclick="FlightSim.mods.installAutopilot()" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-semibold cursor-pointer">
+                    + Altitude Hold
+                </button>
+                <button onclick="FlightSim.mods.toggleFog()" class="px-2.5 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-purple-300 text-xs font-semibold cursor-pointer">
+                    ~ Fog / Clear
+                </button>
+                <button onclick="FlightSim.mods.resetGates()" class="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 text-xs font-semibold cursor-pointer">
+                    ↺ Reset Race Gates
+                </button>
+                <button onclick="FlightSim.mods.removeAll()" class="px-2.5 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-300 text-xs font-semibold cursor-pointer">
+                    ✕ Remove Add-ons
+                </button>
+            </div>
+        </div>
+
+        <div class="flex-1 flex flex-col p-3 gap-2 overflow-hidden">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] text-slate-400 hud-font">API: window.FlightSim</span>
+                <button id="btn-load-sample" class="text-[11px] text-sky-400 hover:underline cursor-pointer">Load Sample Script</button>
+            </div>
+            <textarea id="script-editor" spellcheck="false" class="flex-1 w-full bg-slate-950/90 text-emerald-300 hud-font text-xs p-3 rounded-xl border border-slate-700 focus:border-sky-400 focus:outline-none resize-none" placeholder="// Live JavaScript mods. Example:&#10;// FlightSim.config.maxThrust = 22000;&#10;// FlightSim.state.position.y += 500;"></textarea>
+
+            <div class="flex gap-2">
+                <button id="btn-run-script" class="flex-1 py-2 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+                    ▶ Execute
+                </button>
+                <button id="btn-clear-script" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer">
+                    Clear
+                </button>
+            </div>
+
+            <div id="console-output" class="h-24 bg-slate-950 rounded-xl p-2.5 border border-slate-800 hud-font text-[11px] overflow-y-auto text-slate-300 space-y-1">
+                <div class="text-sky-400">[System] AeroSim ready.</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /**
+     * ============================================================================
+     * AEROSIM 3D
+     * Single-file flight simulator built on Three.js.
+     *
+     * Flight model summary
+     *  - Body-axis angular rates integrated into a quaternion (rate damping +
+     *    aerodynamic stability), which removes the twitchy direct-rotation feel.
+     *  - Lift is a real CL(alpha) curve with a stall break; when the wing stops
+     *    flying the lift collapses and a nose-down moment takes over, so the
+     *    aircraft mushes forward instead of spinning.
+     *  - Ground contact separates longitudinal / lateral velocity: the tyres grip
+     *    laterally (no sideways sliding) and the brakes ramp the roll-out to a
+     *    clean stop.
+     * ============================================================================
+     */
+    (function () {
+        'use strict';
+
+        const WORLD_UP = new THREE.Vector3(0, 1, 0);
+        const A_STALL = 0.27; // ~15.5 deg critical angle of attack
+
+        // ------------------------------------------------------------------------
+        // 1. SIMULATION REGISTRY
+        // ------------------------------------------------------------------------
+        const FlightSim = {
+            version: '2.0.0',
+            scene: null,
+            camera: null,
+            renderer: null,
+            clock: new THREE.Clock(),
+            isRunning: false,
+
+            config: {
+                gravity: 9.81,
+                airDensity: 1.225,
+                wingArea: 34.0,
+                mass: 3000,
+
+                maxThrust: 15000,               // Newtons (dry)
+                afterburnerMultiplier: 1.5,     // +50% max thrust
+
+                clMax: 1.55,
+                dragCoefficient: 0.026,
+                inducedDragFactor: 0.042,
+                gearDragBonus: 0.020,
+                flapDragStep: 0.012,
+
+                // Control authority (rad/s^2 at full deflection) and rate damping
+                pitchAccel: 6.0,
+                rollAccel: 10.0,
+                yawAccel: 3.2,
+                pitchDamp: 6.0,
+                rollDamp: 4.6,
+                yawDamp: 3.2,
+
+                // Aerodynamic stability derivatives
+                pitchStability: 1.6,
+                alphaTrim: 0.030,          // trimmed cruise angle of attack (rad)
+                yawStability: 4.0,
+                dihedral: 1.4,
+
+                // Stall behaviour
+                stallPitchMoment: 4.2,
+                stallWingDrop: 2.4,
+                stallSpeedKts: 58,
+
+                // Ground handling
+                brakeDecel: 4.2,        // m/s^2
+                rollingResistance: 0.55,
+                tyreGrip: 11,
+                brakeGrip: 16,
+
+                inputResponse: 6.5,     // 1/s input smoothing
+
+                runwayLength: 2400,
+                runwayWidth: 65,
+                fogDensity: 0.00013,
+                envMode: 'day'
+            },
+
+            state: {
+                position: new THREE.Vector3(0, 2.25, 950),
+                velocity: new THREE.Vector3(0, 0, 0),
+                quaternion: new THREE.Quaternion(),
+                angVel: new THREE.Vector3(0, 0, 0),   // body rates: x=pitch, y=yaw, z=roll
+
+                throttle: 0.0,
+                afterburner: false,
+
+                pitchInput: 0.0,
+                rollInput: 0.0,
+                yawInput: 0.0,
+                mousePitch: 0.0,
+                mouseRoll: 0.0,
+
+                flaps: 0,               // 0, 1 (15deg), 2 (30deg)
+                gearDown: true,
+                brakes: false,
+                onGround: true,
+
+                airspeedMs: 0,
+                airspeedKts: 0,
+                altitudeFt: 0,
+                verticalSpeedFpm: 0,
+                gForce: 1.0,
+                stall: 0,
+                stallWingSign: 1,
+                stallTime: 0,
+
+                cameraMode: 0,          // 0 chase, 1 cockpit, 2 orbit
+                mouseYoke: false,
+                audioMuted: false
+            },
+
+            entities: {
+                aircraft: null,
+                propeller: null,
+                gearGroup: null,
+                flapsLeft: null,
+                flapsRight: null,
+                terrain: null,
+                water: null,
+                clouds: [],
+                cityGroup: null,
+                runwayGroup: null,
+                runwayLightMat: null,
+                runwayPointLights: [],
+                windowMaterial: null,
+                stars: null,
+                sunLight: null,
+                hemiLight: null,
+                abGroup: null,
+                abCone: null,
+                abLight: null,
+                customObjects: new Map()
+            },
+
+            checkpoints: {
+                group: null,
+                rings: [],
+                index: 0,
+                radius: 30,
+                completed: false
+            },
+
+            hooks: new Map(),
+
+            notify(msg, type = 'info') {
+                const container = document.getElementById('toast-container');
+                if (!container) return;
+                const toast = document.createElement('div');
+                const colors = {
+                    info: 'border-sky-400/60 text-sky-200 bg-slate-900/90',
+                    success: 'border-emerald-400/60 text-emerald-200 bg-slate-900/90',
+                    warn: 'border-amber-400/60 text-amber-200 bg-slate-900/90',
+                    error: 'border-red-400/60 text-red-200 bg-slate-900/90'
+                };
+                toast.className = `px-4 py-2 rounded-xl border text-xs font-semibold shadow-lg backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+                toast.textContent = msg;
+                container.appendChild(toast);
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                    toast.style.transform = 'translateY(-8px)';
+                    setTimeout(() => toast.remove(), 300);
+                }, 2600);
+            },
+
+            registerAddon(id, { onInit, onUpdate, onRemove }) {
+                if (this.hooks.has(id)) this.removeAddon(id);
+                const cleanupObjects = [];
+                const context = {
+                    trackObject: (obj) => {
+                        this.scene.add(obj);
+                        cleanupObjects.push(obj);
+                        return obj;
+                    }
+                };
+                if (onInit) onInit(context, this);
+                this.hooks.set(id, {
+                    update: onUpdate,
+                    cleanup: () => {
+                        if (onRemove) onRemove(this);
+                        cleanupObjects.forEach(obj => {
+                            this.scene.remove(obj);
+                            if (obj.geometry) obj.geometry.dispose();
+                        });
+                    }
+                });
+                logConsole(`[Addon Installed] "${id}"`, 'text-emerald-400');
+                this.notify(`Installed: ${id}`, 'success');
+            },
+
+            removeAddon(id) {
+                if (!this.hooks.has(id)) return false;
+                const entry = this.hooks.get(id);
+                if (entry.cleanup) entry.cleanup();
+                this.hooks.delete(id);
+                logConsole(`[Addon Removed] "${id}"`, 'text-amber-400');
+                return true;
+            },
+
+            setEnvironment(mode) {
+                applyEnvironment(mode);
+            },
+
+            resetGates() {
+                resetCheckpoints();
+            },
+
+            mods: {
+                installAutopilot() {
+                    let targetAltFt = Math.max(1500, Math.round(FlightSim.state.altitudeFt));
+                    FlightSim.registerAddon('altitude-hold', {
+                        onInit(ctx, sim) {
+                            targetAltFt = Math.max(1500, Math.round(sim.state.altitudeFt));
+                            logConsole(`Altitude hold engaged at ${targetAltFt} FT.`);
+                        },
+                        onUpdate(dt, sim) {
+                            if (sim.state.onGround) return;
+                            const rollErr = -sim.state.quaternion.x * 0; // placeholder to keep API stable
+                            const e = new THREE.Euler().setFromQuaternion(sim.state.quaternion, 'YXZ');
+                            sim.state.rollInput = THREE.MathUtils.clamp(-e.z * 1.6, -0.5, 0.5);
+
+                            const altErr = targetAltFt - sim.state.altitudeFt;
+                            const desiredPitch = THREE.MathUtils.clamp(altErr * 0.02, -8, 10);
+                            sim.state.pitchInput = THREE.MathUtils.clamp((desiredPitch - THREE.MathUtils.radToDeg(e.x)) * 0.06, -0.4, 0.4);
+
+                            if (sim.state.throttle < 0.65) sim.state.throttle = 0.65;
+                            void rollErr;
+                        }
+                    });
+                },
+
+                toggleFog() {
+                    const isClear = FlightSim.scene.fog.density < 0.00005;
+                    FlightSim.config.fogDensity = isClear ? 0.00026 : 0.00001;
+                    FlightSim.scene.fog.density = FlightSim.config.fogDensity;
+                    FlightSim.notify(isClear ? 'Atmospheric haze enabled' : 'Ultra-clear visibility', 'info');
+                },
+
+                resetGates() {
+                    resetCheckpoints();
+                },
+
+                removeAll() {
+                    Array.from(FlightSim.hooks.keys()).forEach(k => FlightSim.removeAddon(k));
+                    FlightSim.notify('All runtime add-ons removed.', 'warn');
+                }
+            }
+        };
+
+        window.FlightSim = FlightSim;
+
+        // ------------------------------------------------------------------------
+        // 2. AUDIO
+        // ------------------------------------------------------------------------
+        class FlightAudio {
+            constructor() {
+                this.ctx = null;
+                this.osc1 = null;
+                this.osc2 = null;
+                this.engineGain = null;
+                this.windGain = null;
+                this.filter = null;
+                this.initialized = false;
+            }
+
+            init() {
+                if (this.initialized) return;
+                try {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+
+                    this.osc1 = this.ctx.createOscillator();
+                    this.osc2 = this.ctx.createOscillator();
+                    this.osc1.type = 'sawtooth';
+                    this.osc2.type = 'triangle';
+                    this.osc1.frequency.value = 55;
+                    this.osc2.frequency.value = 110;
+
+                    this.filter = this.ctx.createBiquadFilter();
+                    this.filter.type = 'lowpass';
+                    this.filter.frequency.value = 240;
+
+                    this.engineGain = this.ctx.createGain();
+                    this.engineGain.gain.value = 0.05;
+
+                    this.osc1.connect(this.filter);
+                    this.osc2.connect(this.filter);
+                    this.filter.connect(this.engineGain);
+                    this.engineGain.connect(this.ctx.destination);
+                    this.osc1.start();
+                    this.osc2.start();
+
+                    const bufferSize = this.ctx.sampleRate * 2;
+                    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                    const data = noiseBuffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                    const whiteNoise = this.ctx.createBufferSource();
+                    whiteNoise.buffer = noiseBuffer;
+                    whiteNoise.loop = true;
+
+                    const windFilter = this.ctx.createBiquadFilter();
+                    windFilter.type = 'bandpass';
+                    windFilter.frequency.value = 420;
+                    windFilter.Q.value = 0.7;
+
+                    this.windGain = this.ctx.createGain();
+                    this.windGain.gain.value = 0.0;
+
+                    whiteNoise.connect(windFilter);
+                    windFilter.connect(this.windGain);
+                    this.windGain.connect(this.ctx.destination);
+                    whiteNoise.start();
+
+                    this.initialized = true;
+                } catch (e) {
+                    console.warn('Web Audio unavailable:', e);
+                }
+            }
+
+            update(throttle, speedKts, muted, afterburner) {
+                if (!this.initialized || !this.ctx) return;
+                if (this.ctx.state === 'suspended' && !muted) this.ctx.resume();
+                if (muted) {
+                    this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+                    this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+                    return;
+                }
+
+                const boost = afterburner ? 1.15 : 1.0;
+                const baseFreq = (48 + throttle * 115 + speedKts * 0.12) * boost;
+                this.osc1.frequency.setTargetAtTime(baseFreq, this.ctx.currentTime, 0.08);
+                this.osc2.frequency.setTargetAtTime(baseFreq * 1.98, this.ctx.currentTime, 0.08);
+                this.filter.frequency.setTargetAtTime(180 + throttle * 650 + (afterburner ? 260 : 0), this.ctx.currentTime, 0.08);
+
+                const engVol = 0.04 + throttle * 0.14 + (afterburner ? 0.05 : 0);
+                this.engineGain.gain.setTargetAtTime(engVol, this.ctx.currentTime, 0.08);
+
+                const windVol = Math.min(0.18, (speedKts / 350) * 0.16);
+                this.windGain.gain.setTargetAtTime(windVol, this.ctx.currentTime, 0.1);
+            }
+        }
+
+        const audioEngine = new FlightAudio();
+
+        // ------------------------------------------------------------------------
+        // 3. SCENE, TERRAIN, AIRPORT, AIRCRAFT
+        // ------------------------------------------------------------------------
+        function initScene() {
+            const canvas = document.getElementById('sim-canvas');
+            const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            FlightSim.renderer = renderer;
+
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x6bb5ff);
+            scene.fog = new THREE.FogExp2(0x8ec5fc, FlightSim.config.fogDensity);
+            FlightSim.scene = scene;
+
+            const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 40000);
+            FlightSim.camera = camera;
+
+            const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.85);
+            scene.add(hemiLight);
+            FlightSim.entities.hemiLight = hemiLight;
+
+            const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+            sunLight.position.set(1800, 2600, 1400);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 100;
+            sunLight.shadow.camera.far = 7000;
+            const d = 1200;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0004;
+            scene.add(sunLight);
+            FlightSim.entities.sunLight = sunLight;
+
+            buildWorldEnvironment(scene);
+            buildAirport(scene);
+            buildAircraft(scene);
+            buildClouds(scene);
+            buildStars(scene);
+            buildCheckpoints(scene);
+            buildAfterburner(FlightSim.entities.aircraft);
+
+            applyEnvironment('day');
+        }
+
+        function getTerrainHeight(x, z) {
+            // Flat airport valley: |x| < 380 and |z| < 1500 stays at 0
+            const dx = Math.max(0, Math.abs(x) - 380);
+            const dz = Math.max(0, Math.abs(z) - 1500);
+            const distFromAirport = Math.sqrt(dx * dx + dz * dz);
+            if (distFromAirport <= 0) return 0;
+
+            const blend = Math.min(1, distFromAirport / 900);
+            const n1 = Math.sin(x * 0.00055) * Math.cos(z * 0.00055) * 520;
+            const n2 = Math.sin(x * 0.0014 + 1.2) * Math.sin(z * 0.0013) * 210;
+            const n3 = Math.cos(x * 0.0032) * Math.sin(z * 0.0031) * 65;
+
+            let height = (n1 + n2 + n3 + 120) * blend;
+            if (x > 2400) {
+                const oceanFactor = Math.min(1, (x - 2400) / 1400);
+                height = THREE.MathUtils.lerp(height, -35, oceanFactor);
+            }
+            return height;
+        }
+
+        function buildWorldEnvironment(scene) {
+            // Ocean
+            const waterGeom = new THREE.PlaneGeometry(50000, 50000);
+            waterGeom.rotateX(-Math.PI / 2);
+            const waterMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.25, metalness: 0.65 });
+            const water = new THREE.Mesh(waterGeom, waterMat);
+            water.position.y = -4;
+            scene.add(water);
+            FlightSim.entities.water = water;
+
+            // Terrain
+            const size = 26000;
+            const segments = 160;
+            const terrainGeom = new THREE.PlaneGeometry(size, size, segments, segments);
+            terrainGeom.rotateX(-Math.PI / 2);
+
+            const posAttr = terrainGeom.attributes.position;
+            const colors = [];
+            const color = new THREE.Color();
+
+            for (let i = 0; i < posAttr.count; i++) {
+                const x = posAttr.getX(i);
+                const z = posAttr.getZ(i);
+                const y = getTerrainHeight(x, z);
+                posAttr.setY(i, y);
+
+                if (y < 2) color.setHex(0xd6c79c);
+                else if (y < 140) color.setHex(0x3f7d32);
+                else if (y < 360) color.setHex(0x2d5a27);
+                else if (y < 540) color.setHex(0x64748b);
+                else color.setHex(0xf8fafc);
+
+                colors.push(color.r, color.g, color.b);
+            }
+
+            terrainGeom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            terrainGeom.computeVertexNormals();
+
+            const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.05 });
+            const terrain = new THREE.Mesh(terrainGeom, terrainMat);
+            terrain.receiveShadow = true;
+            scene.add(terrain);
+            FlightSim.entities.terrain = terrain;
+
+            // City skyline (windows are lit at night by a second mesh pass)
+            const cityGroup = new THREE.Group();
+            const bldgMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.6 });
+            const windowMat = new THREE.MeshBasicMaterial({
+                map: makeWindowTexture(),
+                transparent: true,
+                opacity: 0.95,
+                color: 0xffd9a0
+            });
+            FlightSim.entities.windowMaterial = windowMat;
+
+            for (let i = 0; i < 85; i++) {
+                const bx = 950 + (Math.random() - 0.5) * 1400;
+                const bz = -1600 + (Math.random() - 0.5) * 1800;
+                const groundY = getTerrainHeight(bx, bz);
+                if (groundY < 0) continue;
+
+                const w = 28 + Math.random() * 38;
+                const dd = 28 + Math.random() * 38;
+                const h = 45 + Math.pow(Math.random(), 2) * 260;
+
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), bldgMat);
+                mesh.position.set(bx, groundY + h / 2, bz);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                cityGroup.add(mesh);
+
+                // Window shell (hidden during the day)
+                const shell = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, h * 0.94, dd + 0.35), windowMat);
+                shell.position.copy(mesh.position);
+                shell.visible = false;
+                cityGroup.add(shell);
+
+                if (h > 190) {
+                    const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+                    beacon.position.set(bx, groundY + h + 3, bz);
+                    cityGroup.add(beacon);
+                }
+            }
+
+            scene.add(cityGroup);
+            FlightSim.entities.cityGroup = cityGroup;
+        }
+
+        function makeWindowTexture() {
+            const cv = document.createElement('canvas');
+            cv.width = 128;
+            cv.height = 256;
+            const ctx = cv.getContext('2d');
+            ctx.fillStyle = 'rgba(0,0,0,0)';
+            ctx.fillRect(0, 0, 128, 256);
+            for (let y = 6; y < 250; y += 10) {
+                for (let x = 6; x < 122; x += 9) {
+                    if (Math.random() < 0.55) {
+                        const warm = Math.random() < 0.75;
+                        ctx.fillStyle = warm ? 'rgba(255,214,150,0.95)' : 'rgba(180,220,255,0.85)';
+                        ctx.fillRect(x, y, 5, 4);
+                    }
+                }
+            }
+            const tex = new THREE.CanvasTexture(cv);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function buildAirport(scene) {
+            const group = new THREE.Group();
+            const len = FlightSim.config.runwayLength;
+            const wid = FlightSim.config.runwayWidth;
+
+            const apron = new THREE.Mesh(
+                new THREE.PlaneGeometry(520, len + 400),
+                new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.9 })
+            );
+            apron.rotation.x = -Math.PI / 2;
+            apron.position.y = 0.08;
+            apron.receiveShadow = true;
+            group.add(apron);
+
+            const runway = new THREE.Mesh(
+                new THREE.PlaneGeometry(wid, len),
+                new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.75 })
+            );
+            runway.rotation.x = -Math.PI / 2;
+            runway.position.y = 0.16;
+            runway.receiveShadow = true;
+            group.add(runway);
+
+            const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+            const edgeLightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            FlightSim.entities.runwayLightMat = edgeLightMat;
+
+            for (let z = -len / 2 + 60; z < len / 2 - 60; z += 45) {
+                const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 22), stripeMat);
+                dash.rotation.x = -Math.PI / 2;
+                dash.position.set(0, 0.22, z);
+                group.add(dash);
+
+                [-wid / 2 - 1.5, wid / 2 + 1.5].forEach(lx => {
+                    const light = new THREE.Mesh(new THREE.SphereGeometry(0.9, 6, 6), edgeLightMat);
+                    light.position.set(lx, 0.6, z);
+                    group.add(light);
+                });
+            }
+
+            [-len / 2 + 25, len / 2 - 25].forEach(tz => {
+                for (let x = -24; x <= 24; x += 6) {
+                    const key = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 26), stripeMat);
+                    key.rotation.x = -Math.PI / 2;
+                    key.position.set(x, 0.22, tz);
+                    group.add(key);
+                }
+            });
+
+            // Runway flood lights (real lights, switched on at night)
+            const lightMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
+            for (let i = -2; i <= 2; i++) {
+                const z = i * 480;
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 12, 6), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
+                pole.position.set(-wid / 2 - 26, 6, z);
+                group.add(pole);
+
+                const head = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 10), lightMat);
+                head.position.set(-wid / 2 - 26, 12.5, z);
+                group.add(head);
+
+                const pl = new THREE.PointLight(0xffd8a8, 0, 260, 2);
+                pl.position.set(-wid / 2 - 20, 14, z);
+                group.add(pl);
+                FlightSim.entities.runwayPointLights.push(pl);
+            }
+
+            // Control tower + hangars
+            const towerBase = new THREE.Mesh(
+                new THREE.CylinderGeometry(8, 11, 58, 12),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 })
+            );
+            towerBase.position.set(-130, 29, 120);
+            towerBase.castShadow = true;
+            group.add(towerBase);
+
+            const towerCab = new THREE.Mesh(
+                new THREE.CylinderGeometry(13, 9, 10, 12),
+                new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.4, roughness: 0.1 })
+            );
+            towerCab.position.set(-130, 62, 120);
+            group.add(towerCab);
+
+            const hangarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5, metalness: 0.4 });
+            [-140, 320].forEach(hz => {
+                const hangar = new THREE.Mesh(new THREE.BoxGeometry(55, 22, 70), hangarMat);
+                hangar.position.set(-150, 11, hz);
+                hangar.castShadow = true;
+                hangar.receiveShadow = true;
+                group.add(hangar);
+            });
+
+            scene.add(group);
+            FlightSim.entities.runwayGroup = group;
+        }
+
+        function buildAircraft(scene) {
+            const aircraft = new THREE.Group();
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.35 });
+            const accentMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.4 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.08, metalness: 0.9 });
+
+            const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.72, 10.5, 20), bodyMat);
+            fuselage.rotation.x = Math.PI / 2;
+            fuselage.castShadow = true;
+            aircraft.add(fuselage);
+
+            const nose = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.6, 20), accentMat);
+            nose.rotation.x = -Math.PI / 2;
+            nose.position.z = -6.55;
+            aircraft.add(nose);
+
+            const propGroup = new THREE.Group();
+            propGroup.position.z = -7.9;
+            const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.9, 12), darkMat);
+            spinner.rotation.x = -Math.PI / 2;
+            propGroup.add(spinner);
+
+            const bladeGeom = new THREE.BoxGeometry(3.4, 0.24, 0.05);
+            const bladeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, transparent: true, opacity: 0.85 });
+            const blade1 = new THREE.Mesh(bladeGeom, bladeMat);
+            const blade2 = new THREE.Mesh(bladeGeom, bladeMat);
+            blade2.rotation.z = Math.PI / 2;
+            propGroup.add(blade1, blade2);
+            aircraft.add(propGroup);
+            FlightSim.entities.propeller = propGroup;
+
+            const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.05, 16, 12), glassMat);
+            canopy.scale.set(0.92, 0.82, 2.3);
+            canopy.position.set(0, 0.85, -1.6);
+            aircraft.add(canopy);
+
+            const mainWing = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.22, 2.4), bodyMat);
+            mainWing.position.set(0, 0.15, -0.8);
+            mainWing.castShadow = true;
+            aircraft.add(mainWing);
+
+            const portTip = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.24, 2.42), accentMat);
+            portTip.position.set(-8.5, 0.15, -0.8);
+            const stbdTip = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.24, 2.42), accentMat);
+            stbdTip.position.set(8.5, 0.15, -0.8);
+            aircraft.add(portTip, stbdTip);
+
+            const redNav = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+            redNav.position.set(-9.15, 0.18, -0.8);
+            const greenNav = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshBasicMaterial({ color: 0x22ff44 }));
+            greenNav.position.set(9.15, 0.18, -0.8);
+            aircraft.add(redNav, greenNav);
+
+            const flapGeom = new THREE.BoxGeometry(4.2, 0.12, 0.65);
+            const flapLeft = new THREE.Mesh(flapGeom, accentMat);
+            flapLeft.position.set(-3.8, 0.08, 0.65);
+            const flapRight = new THREE.Mesh(flapGeom, accentMat);
+            flapRight.position.set(3.8, 0.08, 0.65);
+            aircraft.add(flapLeft, flapRight);
+            FlightSim.entities.flapsLeft = flapLeft;
+            FlightSim.entities.flapsRight = flapRight;
+
+            const hStab = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 1.3), bodyMat);
+            hStab.position.set(0, 0.25, 4.6);
+            aircraft.add(hStab);
+
+            const vStab = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.5, 1.7), accentMat);
+            vStab.position.set(0, 1.35, 4.4);
+            aircraft.add(vStab);
+
+            const gearGroup = new THREE.Group();
+            const strutMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 });
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 });
+
+            [
+                { x: 0, z: -4.2 },
+                { x: -2.4, z: -0.4 },
+                { x: 2.4, z: -0.4 }
+            ].forEach(wp => {
+                const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 8), strutMat);
+                strut.position.set(wp.x, -1.1, wp.z);
+                const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 14), tireMat);
+                tire.rotation.z = Math.PI / 2;
+                tire.position.set(wp.x, -1.8, wp.z);
+                gearGroup.add(strut, tire);
+            });
+
+            aircraft.add(gearGroup);
+            FlightSim.entities.gearGroup = gearGroup;
+
+            aircraft.position.copy(FlightSim.state.position);
+            scene.add(aircraft);
+            FlightSim.entities.aircraft = aircraft;
+        }
+
+        function buildClouds(scene) {
+            const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 });
+            const puffGeom = new THREE.DodecahedronGeometry(45, 1);
+
+            for (let i = 0; i < 60; i++) {
+                const cluster = new THREE.Group();
+                const puffs = 3 + Math.floor(Math.random() * 4);
+                for (let p = 0; p < puffs; p++) {
+                    const mesh = new THREE.Mesh(puffGeom, cloudMat);
+                    mesh.position.set(
+                        (Math.random() - 0.5) * 110,
+                        (Math.random() - 0.5) * 24,
+                        (Math.random() - 0.5) * 90
+                    );
+                    const s = 0.7 + Math.random() * 1.1;
+                    mesh.scale.set(s * 1.4, s * 0.65, s);
+                    cluster.add(mesh);
+                }
+                cluster.position.set(
+                    (Math.random() - 0.5) * 18000,
+                    650 + Math.random() * 1100,
+                    (Math.random() - 0.5) * 18000
+                );
+                scene.add(cluster);
+                FlightSim.entities.clouds.push(cluster);
+            }
+        }
+
+        function buildStars(scene) {
+            const count = 1400;
+            const positions = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                const r = 18000;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(Math.random() * 0.9); // upper hemisphere
+                positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                positions[i * 3 + 1] = r * Math.cos(phi) + 200;
+                positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 22, sizeAttenuation: true, transparent: true, opacity: 0.9 });
+            const stars = new THREE.Points(geo, mat);
+            stars.visible = false;
+            stars.frustumCulled = false;
+            scene.add(stars);
+            FlightSim.entities.stars = stars;
+        }
+
+        // ------------------------------------------------------------------------
+        // 4. CHECKPOINT GATES
+        // ------------------------------------------------------------------------
+        function makeGlowTexture() {
+            const size = 128;
+            const cv = document.createElement('canvas');
+            cv.width = cv.height = size;
+            const ctx = cv.getContext('2d');
+            const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+            g.addColorStop(0, 'rgba(255,255,255,0.95)');
+            g.addColorStop(0.25, 'rgba(255,255,255,0.42)');
+            g.addColorStop(0.6, 'rgba(255,255,255,0.10)');
+            g.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, size, size);
+            return new THREE.CanvasTexture(cv);
+        }
+
+        function buildCheckpoints(scene) {
+            const group = new THREE.Group();
+            const rings = [];
+            const R = FlightSim.checkpoints.radius;
+            const points = [];
+
+            for (let i = 0; i < 5; i++) {
+                const t = i / 4;
+                const z = 330 - i * 780;
+                const x = Math.sin(t * Math.PI * 1.2) * 140;
+                const arcY = 95 + Math.sin(t * Math.PI) * 545;
+                const y = Math.max(arcY, getTerrainHeight(x, z) + 170);
+                points.push(new THREE.Vector3(x, y, z));
+            }
+
+            const glowTex = makeGlowTexture();
+
+            points.forEach((p, i) => {
+                const ringGroup = new THREE.Group();
+                ringGroup.position.copy(p);
+
+                const mat = new THREE.MeshStandardMaterial({
+                    color: 0x38bdf8,
+                    emissive: 0x0284c7,
+                    emissiveIntensity: 1.1,
+                    roughness: 0.25,
+                    metalness: 0.3
+                });
+                const torus = new THREE.Mesh(new THREE.TorusGeometry(R, 1.3, 12, 56), mat);
+                torus.castShadow = false;
+                ringGroup.add(torus);
+
+                const haloMat = new THREE.MeshBasicMaterial({
+                    color: 0x38bdf8,
+                    transparent: true,
+                    opacity: 0.16,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                const halo = new THREE.Mesh(new THREE.TorusGeometry(R, 4.2, 8, 56), haloMat);
+                ringGroup.add(halo);
+
+                const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+                    map: glowTex,
+                    color: 0x38bdf8,
+                    transparent: true,
+                    opacity: 0.55,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                }));
+                sprite.scale.set(R * 2.9, R * 2.9, 1);
+                ringGroup.add(sprite);
+
+                // Orient the gate so its plane faces the flight path direction
+                const prev = points[Math.max(0, i - 1)];
+                const next = points[Math.min(points.length - 1, i + 1)];
+                const normal = new THREE.Vector3().subVectors(next, prev).normalize();
+                if (normal.lengthSq() < 0.001) normal.set(0, 0, -1);
+                ringGroup.lookAt(p.clone().add(normal));
+
+                group.add(ringGroup);
+                rings.push({
+                    group: ringGroup,
+                    torus: torus,
+                    halo: halo,
+                    sprite: sprite,
+                    center: p.clone(),
+                    cleared: false
+                });
+            });
+
+            scene.add(group);
+            FlightSim.checkpoints.group = group;
+            FlightSim.checkpoints.rings = rings;
+            FlightSim.checkpoints.index = 0;
+            FlightSim.checkpoints.completed = false;
+            updateGateVisuals();
+        }
+
+        function updateGateVisuals() {
+            const cp = FlightSim.checkpoints;
+            cp.rings.forEach((r, i) => {
+                const isNext = i === cp.index && !cp.completed;
+                if (r.cleared) {
+                    r.torus.material.color.setHex(0x4ade80);
+                    r.torus.material.emissive.setHex(0x16a34a);
+                    r.halo.material.color.setHex(0x4ade80);
+                    r.sprite.material.color.setHex(0x4ade80);
+                    r.torus.material.emissiveIntensity = 0.7;
+                    r.halo.material.opacity = 0.08;
+                    r.sprite.material.opacity = 0.22;
+                } else if (isNext) {
+                    r.torus.material.color.setHex(0xfbbf24);
+                    r.torus.material.emissive.setHex(0xf59e0b);
+                    r.halo.material.color.setHex(0xfbbf24);
+                    r.sprite.material.color.setHex(0xfbbf24);
+                    r.torus.material.emissiveIntensity = 1.7;
+                    r.halo.material.opacity = 0.26;
+                    r.sprite.material.opacity = 0.8;
+                } else {
+                    r.torus.material.color.setHex(0x38bdf8);
+                    r.torus.material.emissive.setHex(0x0284c7);
+                    r.halo.material.color.setHex(0x38bdf8);
+                    r.sprite.material.color.setHex(0x38bdf8);
+                    r.torus.material.emissiveIntensity = 0.85;
+                    r.halo.material.opacity = 0.14;
+                    r.sprite.material.opacity = 0.45;
+                }
+            });
+
+            const el = document.getElementById('hud-cp');
+            if (el) el.textContent = `${cp.index} / 5`;
+        }
+
+        function resetCheckpoints() {
+            const cp = FlightSim.checkpoints;
+            cp.index = 0;
+            cp.completed = false;
+            cp.rings.forEach(r => { r.cleared = false; });
+            updateGateVisuals();
+        }
+
+        function updateCheckpoints(dt) {
+            const cp = FlightSim.checkpoints;
+            if (!cp.rings.length || cp.completed) return;
+            const s = FlightSim.state;
+            const time = performance.now() * 0.001;
+
+            cp.rings.forEach((r, i) => {
+                const pulse = 1 + Math.sin(time * 2.1 + i * 0.8) * 0.012;
+                const size = i === cp.index ? 1.03 : 1.0;
+                r.group.scale.setScalar(pulse * size);
+            });
+
+            const target = cp.rings[cp.index];
+            if (!target || s.onGround) return;
+
+            if (s.position.distanceTo(target.center) < cp.radius + 2) {
+                target.cleared = true;
+                cp.index++;
+                FlightSim.notify(`Gate ${cp.index} / 5 cleared`, 'success');
+                logConsole(`Gate ${cp.index} cleared at ${Math.round(s.airspeedKts)} KTS`);
+
+                if (cp.index >= cp.rings.length) {
+                    cp.completed = true;
+                    FlightSim.notify('COURSE COMPLETE — nice flying', 'success');
+                    setTimeout(() => {
+                        if (FlightSim.checkpoints.completed) resetCheckpoints();
+                    }, 4000);
+                }
+                updateGateVisuals();
+            }
+        }
+
+        // ------------------------------------------------------------------------
+        // 5. AFTERBURNER EFFECTS
+        // ------------------------------------------------------------------------
+        function buildAfterburner(aircraft) {
+            const group = new THREE.Group();
+            group.position.set(0, 0.1, 5.3);
+
+            // Additive flame cone
+            const coneGeo = new THREE.ConeGeometry(0.5, 5.2, 14, 1, true);
+            coneGeo.rotateX(Math.PI / 2);
+            coneGeo.translate(0, 0, 2.6);
+            const coneMat = new THREE.MeshBasicMaterial({
+                color: 0xff7a18,
+                transparent: true,
+                opacity: 0,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            });
+            const cone = new THREE.Mesh(coneGeo, coneMat);
+            group.add(cone);
+
+            const light = new THREE.PointLight(0xff6a00, 0, 60, 2);
+            light.position.set(0, 0, 4);
+            group.add(light);
+
+            // Particle system
+            const COUNT = 150;
+            const positions = new Float32Array(COUNT * 3);
+            const colors = new Float32Array(COUNT * 3);
+            const sizes = new Float32Array(COUNT);
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geo.setAttribute('pcolor', new THREE.BufferAttribute(colors, 3));
+            geo.setAttribute('psize', new THREE.BufferAttribute(sizes, 1));
+
+            const mat = new THREE.ShaderMaterial({
+                uniforms: {},
+                vertexShader: `
+                    attribute float psize;
+                    attribute vec3 pcolor;
+                    varying vec3 vColor;
+                    void main() {
+                        vColor = pcolor;
+                        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                        gl_PointSize = psize * (420.0 / max(0.5, -mv.z));
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    void main() {
+                        vec2 d = gl_PointCoord - vec2(0.5);
+                        float r = length(d);
+                        if (r > 0.5) discard;
+                        float a = smoothstep(0.5, 0.02, r);
+                        gl_FragColor = vec4(vColor, a);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+
+            const points = new THREE.Points(geo, mat);
+            points.frustumCulled = false;
+            group.add(points);
+
+            const particles = [];
+            for (let i = 0; i < COUNT; i++) {
+                particles.push({
+                    pos: new THREE.Vector3(0, 0, 0),
+                    vel: new THREE.Vector3(0, 0, 0),
+                    life: 0,
+                    maxLife: 1,
+                    size: 1
+                });
+            }
+
+            aircraft.add(group);
+            FlightSim.entities.abGroup = group;
+            FlightSim.entities.abCone = cone;
+            FlightSim.entities.abLight = light;
+            FlightSim.entities.abParticles = particles;
+            FlightSim.entities.abGeo = geo;
+            FlightSim.entities.abArrays = { positions, colors, sizes };
+            FlightSim.entities.abSpawnAccum = 0;
+        }
+
+        function updateAfterburner(dt) {
+            const e = FlightSim.entities;
+            if (!e.abGroup) return;
+
+            const s = FlightSim.state;
+            const active = s.afterburner && s.throttle > 0.02;
+            const power = active ? Math.min(1, s.throttle * 1.05) : 0;
+
+            e.abCone.material.opacity = active ? 0.35 + Math.random() * 0.2 : 0;
+            e.abCone.scale.set(
+                0.75 + power * 0.35 + Math.random() * 0.06,
+                0.75 + power * 0.35 + Math.random() * 0.06,
+                0.55 + power * 0.75 + Math.random() * 0.12
+            );
+            e.abLight.intensity = active ? 60 + Math.random() * 35 : 0;
+
+            const { positions, colors, sizes } = e.abArrays;
+            const particles = e.abParticles;
+
+            if (active) {
+                e.abSpawnAccum += dt * (170 + power * 180);
+                while (e.abSpawnAccum >= 1) {
+                    e.abSpawnAccum -= 1;
+                    const p = particles.find(pp => pp.life <= 0);
+                    if (!p) break;
+                    p.pos.set((Math.random() - 0.5) * 0.34, (Math.random() - 0.5) * 0.34, Math.random() * 0.3);
+                    p.vel.set(
+                        (Math.random() - 0.5) * 2.4,
+                        (Math.random() - 0.5) * 2.4,
+                        26 + Math.random() * 22 + power * 14
+                    );
+                    p.maxLife = 0.22 + Math.random() * 0.18;
+                    p.life = p.maxLife;
+                    p.size = 0.55 + Math.random() * 0.75;
+                }
+            } else {
+                e.abSpawnAccum = 0;
+            }
+
+            particles.forEach((p, i) => {
+                if (p.life > 0) {
+                    p.life -= dt;
+                    p.pos.addScaledVector(p.vel, dt);
+                    p.vel.multiplyScalar(1 - dt * 1.6);
+
+                    const u = 1 - Math.max(0, p.life) / p.maxLife; // 0 fresh -> 1 dead
+                    // white-yellow core into orange into deep red
+                    const r = 1.0;
+                    const g = Math.max(0, 0.92 - u * 1.05);
+                    const b = Math.max(0, 0.62 * (1 - u * 2.4));
+                    colors[i * 3] = r;
+                    colors[i * 3 + 1] = g;
+                    colors[i * 3 + 2] = b;
+
+                    sizes[i] = p.size * (0.55 + u * 0.9) * (1 - u * 0.35);
+                    positions[i * 3] = p.pos.x;
+                    positions[i * 3 + 1] = p.pos.y;
+                    positions[i * 3 + 2] = p.pos.z;
+                } else {
+                    sizes[i] = 0;
+                }
+            });
+
+            e.abGeo.attributes.position.needsUpdate = true;
+            e.abGeo.attributes.pcolor.needsUpdate = true;
+            e.abGeo.attributes.psize.needsUpdate = true;
+        }
+
+        // ------------------------------------------------------------------------
+        // 6. ENVIRONMENT MODES
+        // ------------------------------------------------------------------------
+        const ENV_PRESETS = {
+            day: {
+                sky: 0x6bb5ff,
+                fog: 0x8ec5fc,
+                fogDensity: 0.00013,
+                sunColor: 0xfffbeb,
+                sunIntensity: 1.35,
+                sunPos: [1800, 2600, 1400],
+                hemiSky: 0xdbeafe,
+                hemiGround: 0x3f6212,
+                hemiIntensity: 0.85,
+                cloudColor: 0xffffff,
+                cloudOpacity: 0.82,
+                lights: 0,
+                stars: false,
+                windows: false,
+                label: 'DAY'
+            },
+            sunset: {
+                sky: 0xf3803a,
+                fog: 0xf6a45c,
+                fogDensity: 0.00019,
+                sunColor: 0xffc08a,
+                sunIntensity: 1.25,
+                sunPos: [-2600, 520, 900],
+                hemiSky: 0xffc9a3,
+                hemiGround: 0x4a2f1a,
+                hemiIntensity: 0.55,
+                cloudColor: 0xffd2b0,
+                cloudOpacity: 0.8,
+                lights: 0.35,
+                stars: false,
+                windows: true,
+                label: 'SUNSET'
+            },
+            night: {
+                sky: 0x050a18,
+                fog: 0x08101f,
+                fogDensity: 0.00016,
+                sunColor: 0x9fb8e8,
+                sunIntensity: 0.22,
+                sunPos: [1400, 1900, -1600],
+                hemiSky: 0x2b3f66,
+                hemiGround: 0x0a1020,
+                hemiIntensity: 0.2,
+                cloudColor: 0x33405c,
+                cloudOpacity: 0.55,
+                lights: 1,
+                stars: true,
+                windows: true,
+                label: 'NIGHT'
+            }
+        };
+
+        function applyEnvironment(mode) {
+            const p = ENV_PRESETS[mode] || ENV_PRESETS.day;
+            const scene = FlightSim.scene;
+            const e = FlightSim.entities;
+
+            FlightSim.config.envMode = mode;
+
+            scene.background.setHex(p.sky);
+            scene.fog.color.setHex(p.fog);
+            scene.fog.density = p.fogDensity;
+            FlightSim.config.fogDensity = p.fogDensity;
+
+            e.sunLight.color.setHex(p.sunColor);
+            e.sunLight.intensity = p.sunIntensity;
+            e.sunLight.position.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]);
+
+            e.hemiLight.color.setHex(p.hemiSky);
+            e.hemiLight.groundColor.setHex(p.hemiGround);
+            e.hemiLight.intensity = p.hemiIntensity;
+
+            e.clouds.forEach(c => {
+                c.children.forEach(m => {
+                    m.material.color.setHex(p.cloudColor);
+                    m.material.opacity = p.cloudOpacity;
+                });
+            });
+
+            if (e.stars) e.stars.visible = p.stars;
+
+            if (e.cityGroup) {
+                e.cityGroup.children.forEach(child => {
+                    if (child.material === e.windowMaterial) child.visible = p.windows;
+                });
+            }
+
+            // Runway lighting
+            if (e.runwayLightMat) {
+                if (p.lights > 0.5) {
+                    e.runwayLightMat.color.setHex(0xfff0c9);
+                } else if (p.lights > 0) {
+                    e.runwayLightMat.color.setHex(0xffc98a);
+                } else {
+                    e.runwayLightMat.color.setHex(0x38bdf8);
+                }
+            }
+            e.runwayPointLights.forEach(pl => {
+                pl.intensity = p.lights * 1.7;
+            });
+
+            // UI
+            ['day', 'sunset', 'night'].forEach(m => {
+                const btn = document.getElementById('env-' + m);
+                if (btn) btn.classList.toggle('active', m === mode);
+            });
+            const lbl = document.getElementById('hud-mode');
+            if (lbl) lbl.textContent = p.label;
+
+            FlightSim.notify(`Lighting: ${p.label}`, 'info');
+        }
+
+        // ------------------------------------------------------------------------
+        // 7. INPUT
+        // ------------------------------------------------------------------------
+        const keys = {};
+        let isDraggingOrbit = false;
+        let lastMouseX = 0, lastMouseY = 0;
+        let orbitYaw = 0, orbitPitch = 0.25;
+
+        window.addEventListener('keydown', e => {
+            const tag = document.activeElement ? document.activeElement.tagName : '';
+            if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+            keys[e.code] = true;
+
+            if (e.repeat) return;
+
+            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+                e.preventDefault();
+                toggleAfterburner();
+            }
+            if (e.code === 'KeyG') toggleGear();
+            if (e.code === 'KeyF') cycleFlaps();
+            if (e.code === 'KeyC') cycleCamera();
+            if (e.code === 'KeyB') toggleBrakes();
+            if (e.code === 'KeyR') resetAircraft();
+        });
+
+        window.addEventListener('keyup', e => { keys[e.code] = false; });
+        window.addEventListener('blur', () => {
+            Object.keys(keys).forEach(k => keys[k] = false);
+        });
+
+        window.addEventListener('mousedown', e => {
+            if (e.target.id === 'sim-canvas') {
+                isDraggingOrbit = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+        window.addEventListener('mouseup', () => { isDraggingOrbit = false; });
+        window.addEventListener('mousemove', e => {
+            if (FlightSim.state.mouseYoke && !isDraggingOrbit) {
+                const nx = (e.clientX / window.innerWidth) * 2 - 1;
+                const ny = (e.clientY / window.innerHeight) * 2 - 1;
+
+                // Dead zone + expo curve: small hand movements stay small
+                const shape = (v) => {
+                    const a = Math.abs(v);
+                    if (a < 0.05) return 0;
+                    const scaled = (a - 0.05) / 0.95;
+                    return Math.sign(v) * Math.pow(scaled, 1.6) * 0.95;
+                };
+                FlightSim.state.mouseRoll = shape(nx);
+                FlightSim.state.mousePitch = shape(ny);
+            } else if (isDraggingOrbit) {
+                const dx = e.clientX - lastMouseX;
+                const dy = e.clientY - lastMouseY;
+                orbitYaw -= dx * 0.006;
+                orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * 0.006, -0.4, 1.3);
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+
+        // ------------------------------------------------------------------------
+        // 8. FLIGHT PHYSICS
+        // ------------------------------------------------------------------------
+        function liftCoefficient(alpha, clMax) {
+            const a = THREE.MathUtils.clamp(alpha, -Math.PI / 2, Math.PI / 2);
+            const abs = Math.abs(a);
+            const sign = a >= 0 ? 1 : -1;
+
+            if (abs <= A_STALL) {
+                // Linear region with a small camber offset (positive lift at alpha = 0)
+                const f = (abs + 0.05) / (A_STALL + 0.05);
+                return clMax * f * sign;
+            }
+
+            // Post-stall break: lift falls away smoothly instead of reversing
+            const over = (abs - A_STALL) / 0.5;
+            const f = Math.max(0.2, 1 - 0.8 * Math.min(1, over));
+            return clMax * f * sign;
+        }
+
+        function updatePhysics(dt) {
+            const s = FlightSim.state;
+            const c = FlightSim.config;
+
+            // ---- 1. Inputs (smoothed, with a soft rate limit) ----
+            if (keys['Equal'] || keys['PageUp'] || keys['BracketRight'] || keys['NumpadAdd']) {
+                s.throttle = Math.min(1, s.throttle + dt * 0.55);
+            }
+            if (keys['Minus'] || keys['PageDown'] || keys['BracketLeft'] || keys['NumpadSubtract']) {
+                s.throttle = Math.max(0, s.throttle - dt * 0.55);
+            }
+
+            let targetPitch = 0;
+            let targetRoll = 0;
+
+            if (s.mouseYoke) {
+                targetPitch = s.mousePitch;
+                targetRoll = s.mouseRoll;
+            } else {
+                if (keys['KeyW'] || keys['ArrowUp']) targetPitch -= 1;
+                if (keys['KeyS'] || keys['ArrowDown']) targetPitch += 1;
+                if (keys['KeyA'] || keys['ArrowLeft']) targetRoll += 1;
+                if (keys['KeyD'] || keys['ArrowRight']) targetRoll -= 1;
+            }
+
+            const kIn = 1 - Math.exp(-dt * c.inputResponse);
+            s.pitchInput += (targetPitch - s.pitchInput) * kIn;
+            s.rollInput += (targetRoll - s.rollInput) * kIn;
+
+            let targetYaw = 0;
+            if (keys['KeyQ']) targetYaw += 1;
+            if (keys['KeyE']) targetYaw -= 1;
+            s.yawInput += (targetYaw - s.yawInput) * (1 - Math.exp(-dt * 5.5));
+
+            // ---- 2. Air data ----
+            const q = s.quaternion;
+            const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+            const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+
+            const speed = s.velocity.length();
+            const vFwd = Math.max(0, s.velocity.dot(fwd));
+            s.airspeedMs = speed;
+            s.airspeedKts = speed * 1.94384;
+
+            const invQ = q.clone().invert();
+            const vLocal = s.velocity.clone().applyQuaternion(invQ);
+
+            let alpha = 0;
+            let beta = 0;
+            if (speed > 1.0 && vFwd > 0.5) {
+                alpha = Math.atan2(-vLocal.y, -vLocal.z);
+                beta = Math.atan2(vLocal.x, -vLocal.z);
+            }
+            alpha = THREE.MathUtils.clamp(alpha, -1.2, 1.2);
+            beta = THREE.MathUtils.clamp(beta, -1.0, 1.0);
+
+            const altitude = Math.max(0, s.position.y);
+            const rho = c.airDensity * Math.exp(-altitude / 9500);
+            const dynP = 0.5 * rho * vFwd * vFwd;
+
+            const authority = THREE.MathUtils.clamp(vFwd / 42, 0, 1.15);
+
+            // ---- 3. Stall state ----
+            const stallSpeedMs = c.stallSpeedKts / 1.94384;
+            let stall = 0;
+            if (!s.onGround) {
+                // A stall needs a positive angle of attack: a nose-low dive at low
+                // forward speed is a dive, not a stall, and must not drop a wing.
+                const aoaDemand = THREE.MathUtils.clamp(alpha / 0.10, 0, 1);
+                const lowSpeed = aoaDemand *
+                    THREE.MathUtils.clamp((stallSpeedMs * 1.08 - vFwd) / (stallSpeedMs * 0.6), 0, 1);
+                const highAlpha = THREE.MathUtils.clamp((alpha - A_STALL * 0.95) / 0.3, 0, 1);
+                const prevStall = s.stall;
+                stall = THREE.MathUtils.clamp(Math.max(lowSpeed, highAlpha), 0, 1);
+
+                if (stall > 0.45 && prevStall <= 0.45) {
+                    s.stallWingSign = Math.random() < 0.5 ? -1 : 1;
+                    s.stallTime = 0;
+                } else if (stall > 0.1) {
+                    s.stallTime += dt;
+                }
+            }
+            s.stall = stall;
+
+            // ---- 4. Lift & drag coefficients ----
+            const flapCL = s.flaps === 1 ? 0.20 : s.flaps === 2 ? 0.38 : 0;
+            const clMax = c.clMax + flapCL;
+            const cl = liftCoefficient(alpha, clMax);
+
+            let liftMag = dynP * c.wingArea * cl;
+            if (!s.onGround) liftMag *= (1 - 0.55 * stall);   // wing stops flying
+
+            const inducedCd = Math.abs(cl * cl) * c.inducedDragFactor;
+            const totalCd = c.dragCoefficient + inducedCd +
+                (s.flaps * c.flapDragStep) +
+                (s.gearDown ? c.gearDragBonus : 0) +
+                ((s.brakes && !s.onGround) ? 0.05 : 0);
+
+            const dragMag = dynP * c.wingArea * totalCd;
+
+            // ---- 5. Angular dynamics ----
+            const aeroScale = THREE.MathUtils.clamp(dynP / 900, 0, 2.2);
+            const authorityPitch = s.onGround ? authority * 0.45 : authority * (1 - 0.6 * stall);
+            const authorityRoll = s.onGround ? authority * 0.35 : authority * (1 - 0.4 * stall);
+
+            let pitchAcc = s.pitchInput * c.pitchAccel * authorityPitch;
+            let rollAcc = s.rollInput * c.rollAccel * authorityRoll;
+            let yawAcc = s.yawInput * c.yawAccel * (s.onGround ? 0 : authority);
+
+            // Rate damping - the core of the "no violent twitching" fix
+            const pitchDamp = c.pitchDamp + stall * 4.0;
+            const rollDamp = c.rollDamp + stall * 4.0;
+            const yawDamp = c.yawDamp + stall * 3.0;
+
+            pitchAcc -= s.angVel.x * pitchDamp;
+            rollAcc -= s.angVel.z * rollDamp;
+            yawAcc -= s.angVel.y * yawDamp;
+
+            // Static stability: nose and tail follow the relative wind
+            pitchAcc -= (alpha - c.alphaTrim) * c.pitchStability * aeroScale;
+            yawAcc -= beta * c.yawStability * aeroScale;
+            rollAcc -= beta * c.dihedral * aeroScale;
+
+            // Stall: the nose drops and a wing falls, never a flat spin
+            if (!s.onGround) {
+                pitchAcc -= stall * c.stallPitchMoment;
+                // Wing drop is a transient at the stall break, not a permanent
+                // rolling moment - this is what stops the aircraft from spinning.
+                rollAcc += s.stallWingSign * stall * c.stallWingDrop * Math.exp(-s.stallTime * 1.8);
+
+                if (stall > 0.35) {
+                    const buffet = stall * 1.5;
+                    pitchAcc += (Math.random() - 0.5) * buffet;
+                    rollAcc += (Math.random() - 0.5) * buffet * 1.4;
+                }
+            }
+
+            s.angVel.x = THREE.MathUtils.clamp(s.angVel.x + pitchAcc * dt, -1.9, 1.9);
+            s.angVel.y = THREE.MathUtils.clamp(s.angVel.y + yawAcc * dt, -1.0, 1.0);
+            s.angVel.z = THREE.MathUtils.clamp(s.angVel.z + rollAcc * dt, -3.2, 3.2);
+
+            // ---- 6. Integrate orientation (body rates) ----
+            const w = s.angVel;
+            const halfDt = dt * 0.5;
+            const dq = new THREE.Quaternion(w.x * halfDt, w.y * halfDt, w.z * halfDt, 1).normalize();
+            s.quaternion.multiply(dq).normalize();
+
+            // ---- 7. Forces ----
+            const thrustMag = s.throttle * c.maxThrust * (s.afterburner ? c.afterburnerMultiplier : 1);
+            const thrustForce = fwd.clone().multiplyScalar(thrustMag);
+
+            const velDir = speed > 0.5 ? s.velocity.clone().normalize() : fwd.clone();
+            const dragForce = velDir.clone().multiplyScalar(-dragMag);
+            const liftForce = up.clone().multiplyScalar(liftMag);
+
+            const netForce = new THREE.Vector3()
+                .add(thrustForce)
+                .add(liftForce)
+                .add(dragForce);
+            netForce.y -= c.mass * c.gravity;
+
+            s.velocity.addScaledVector(netForce, dt / c.mass);
+            s.position.addScaledVector(s.velocity, dt);
+
+            // ---- 8. Ground contact ----
+            handleGround(dt);
+
+            // ---- 9. Telemetry ----
+            const terrainY = getTerrainHeight(s.position.x, s.position.z);
+            const clearance = s.gearDown ? 2.25 : 1.05;
+
+            s.altitudeFt = s.position.y * 3.28084;
+            s.verticalSpeedFpm = s.velocity.y * 196.85;
+
+            const load = Math.max(0, liftMag) + Math.max(0, thrustMag * fwd.y);
+            let gRaw = load / (c.mass * c.gravity);
+            if (s.onGround) gRaw = 1;
+            gRaw = THREE.MathUtils.clamp(gRaw, 0, 9);
+            s.gForce += (gRaw - s.gForce) * (1 - Math.exp(-dt * 6));
+
+            // ---- 10. Visual model ----
+            const ac = FlightSim.entities.aircraft;
+            if (ac) {
+                ac.position.copy(s.position);
+                ac.quaternion.copy(s.quaternion);
+            }
+            if (FlightSim.entities.propeller) {
+                FlightSim.entities.propeller.rotation.z += (12 + s.throttle * 48 + (s.afterburner ? 22 : 0)) * dt;
+            }
+            if (FlightSim.entities.gearGroup) {
+                FlightSim.entities.gearGroup.visible = s.gearDown;
+            }
+            if (FlightSim.entities.flapsLeft && FlightSim.entities.flapsRight) {
+                const flapAngle = s.flaps * 0.28;
+                FlightSim.entities.flapsLeft.rotation.x = flapAngle;
+                FlightSim.entities.flapsRight.rotation.x = flapAngle;
+            }
+
+            void terrainY;
+            void clearance;
+        }
+
+        function handleGround(dt) {
+            const s = FlightSim.state;
+            const c = FlightSim.config;
+
+            const terrainY = getTerrainHeight(s.position.x, s.position.z);
+            const clearance = s.gearDown ? 2.25 : 1.05;
+            const groundY = Math.max(0, terrainY) + clearance;
+
+            if (s.position.y > groundY + 0.02) {
+                s.onGround = false;
+                return;
+            }
+
+            const wasAirborne = !s.onGround;
+            const sinkFpm = -s.velocity.y * 196.85;
+            s.position.y = groundY;
+            if (s.velocity.y < 0) s.velocity.y = 0;
+            s.onGround = true;
+
+            // Aircraft heading projected on the ground plane
+            const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(s.quaternion);
+            const fwdH = new THREE.Vector3(fwd.x, 0, fwd.z);
+            if (fwdH.lengthSq() < 1e-6) fwdH.set(0, 0, -1);
+            fwdH.normalize();
+            const rightH = new THREE.Vector3().crossVectors(fwdH, WORLD_UP).normalize();
+
+            // Split ground velocity into longitudinal / lateral
+            let vF = s.velocity.x * fwdH.x + s.velocity.z * fwdH.z;
+            let vL = s.velocity.x * rightH.x + s.velocity.z * rightH.z;
+
+            // Tyre grip kills sideways sliding on touchdown
+            const grip = s.brakes ? c.brakeGrip : c.tyreGrip;
+            vL *= Math.exp(-grip * dt);
+
+            // Brakes / rolling resistance: ramped, never reverses the aircraft
+            const decel = s.brakes ? c.brakeDecel : c.rollingResistance;
+            if (Math.abs(vF) > 1e-4) {
+                const dv = decel * dt;
+                vF = Math.abs(vF) <= dv ? 0 : vF - Math.sign(vF) * dv;
+            }
+            if (s.brakes && Math.abs(vF) < 0.2) vF = 0;
+
+            s.velocity.x = fwdH.x * vF + rightH.x * vL;
+            s.velocity.z = fwdH.z * vF + rightH.z * vL;
+
+            // Nose-wheel steering, scaled by ground speed
+            const steerAuth = THREE.MathUtils.clamp(Math.abs(vF) / 8, 0, 1);
+            if (steerAuth > 0.02) {
+                const steerRate = s.yawInput * 0.75 * steerAuth;
+                if (Math.abs(steerRate) > 1e-4) {
+                    const qy = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, steerRate * dt);
+                    s.quaternion.premultiply(qy).normalize();
+                }
+            }
+
+            // Keep the gear planted: level the wings, stop the nose digging in
+            const e = new THREE.Euler().setFromQuaternion(s.quaternion, 'YXZ');
+            e.z *= Math.exp(-dt * 9);
+            if (e.x < 0) e.x *= Math.exp(-dt * 12);
+            e.x = Math.min(e.x, 0.26);   // max ~15 deg nose-up while rolling
+            s.quaternion.setFromEuler(e);
+
+            // Ground reaction absorbs rotation
+            s.angVel.multiplyScalar(Math.exp(-dt * 10));
+
+            if (wasAirborne && sinkFpm > 120) {
+                FlightSim.notify('Touchdown', 'success');
+            }
+        }
+
+        // ------------------------------------------------------------------------
+        // 9. CAMERA
+        // ------------------------------------------------------------------------
+        function updateCamera(dt) {
+            const s = FlightSim.state;
+            const cam = FlightSim.camera;
+            if (!cam || !FlightSim.entities.aircraft) return;
+
+            if (s.cameraMode === 0) {
+                const offset = new THREE.Vector3(0, 4.4, 16.8).applyQuaternion(s.quaternion);
+                const desiredPos = s.position.clone().add(offset);
+                cam.position.lerp(desiredPos, 1 - Math.exp(-dt * 7));
+                const lookTarget = s.position.clone().add(new THREE.Vector3(0, 1.2, -26).applyQuaternion(s.quaternion));
+                cam.lookAt(lookTarget);
+            } else if (s.cameraMode === 1) {
+                const eyeOffset = new THREE.Vector3(0, 1.18, -1.45).applyQuaternion(s.quaternion);
+                cam.position.copy(s.position).add(eyeOffset);
+                cam.quaternion.copy(s.quaternion);
+            } else {
+                const radius = 24;
+                const ox = Math.sin(orbitYaw) * Math.cos(orbitPitch) * radius;
+                const oy = Math.sin(orbitPitch) * radius;
+                const oz = Math.cos(orbitYaw) * Math.cos(orbitPitch) * radius;
+                cam.position.copy(s.position).add(new THREE.Vector3(ox, oy, oz));
+                cam.lookAt(s.position);
+            }
+
+            // Never clip the camera through the ground
+            const minY = Math.max(0, getTerrainHeight(cam.position.x, cam.position.z)) + 2.2;
+            if (cam.position.y < minY) cam.position.y = minY;
+        }
+
+        // ------------------------------------------------------------------------
+        // 10. HUD
+        // ------------------------------------------------------------------------
+        const hudEls = {};
+        function cacheHud() {
+            ['hud-speed', 'hud-alt', 'hud-vspeed', 'hud-gforce', 'hud-thr-val', 'hud-thr-bar',
+             'hud-warning', 'hud-cp', 'hud-mode', 'horizon-ladder'].forEach(id => {
+                hudEls[id] = document.getElementById(id);
+            });
+        }
+
+        function updateHUD() {
+            const s = FlightSim.state;
+
+            if (hudEls['hud-speed']) hudEls['hud-speed'].textContent = Math.round(s.airspeedKts);
+            if (hudEls['hud-alt']) hudEls['hud-alt'].textContent = Math.round(s.altitudeFt).toLocaleString();
+
+            const vs = Math.round(s.verticalSpeedFpm / 10) * 10;
+            if (hudEls['hud-vspeed']) hudEls['hud-vspeed'].textContent = (vs >= 0 ? '+' : '') + vs;
+
+            if (hudEls['hud-gforce']) hudEls['hud-gforce'].textContent = s.gForce.toFixed(1);
+
+            const thrPct = Math.round(s.throttle * 100);
+            if (hudEls['hud-thr-val']) hudEls['hud-thr-val'].textContent = thrPct + '%';
+            if (hudEls['hud-thr-bar']) {
+                hudEls['hud-thr-bar'].style.width = thrPct + '%';
+                hudEls['hud-thr-bar'].className = s.afterburner
+                    ? 'h-full bg-gradient-to-r from-orange-400 via-red-500 to-amber-300'
+                    : 'h-full bg-gradient-to-r from-sky-400 to-emerald-400';
+            }
+
+            if (hudEls['horizon-ladder']) {
+                const pitchPx = THREE.MathUtils.clamp(s.pitchDegDisplay || 0, -90, 90);
+                const roll = THREE.MathUtils.clamp(s.rollDegDisplay || 0, -180, 180);
+                hudEls['horizon-ladder'].setAttribute('transform', `rotate(${roll}) translate(0, ${pitchPx * 3.5})`);
+            }
+
+            const warnEl = hudEls['hud-warning'];
+            if (warnEl) {
+                if (!s.onGround && s.stall > 0.45) {
+                    warnEl.textContent = 'STALL — LOWER THE NOSE';
+                    warnEl.classList.remove('hidden');
+                } else if (!s.onGround && s.verticalSpeedFpm < -1800 && s.altitudeFt < 900) {
+                    warnEl.textContent = 'PULL UP';
+                    warnEl.classList.remove('hidden');
+                } else {
+                    warnEl.classList.add('hidden');
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------------
+        // 11. UI ACTIONS
+        // ------------------------------------------------------------------------
+        function toggleGear() {
+            FlightSim.state.gearDown = !FlightSim.state.gearDown;
+            const pill = document.getElementById('pill-gear');
+            pill.textContent = FlightSim.state.gearDown ? 'GEAR DOWN' : 'GEAR UP';
+            pill.className = FlightSim.state.gearDown
+                ? 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-emerald-300 border-emerald-400/40 cursor-pointer'
+                : 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 cursor-pointer';
+        }
+
+        function cycleFlaps() {
+            FlightSim.state.flaps = (FlightSim.state.flaps + 1) % 3;
+            const degs = ['0', '15', '30'];
+            const pill = document.getElementById('pill-flaps');
+            pill.textContent = 'FLAPS ' + degs[FlightSim.state.flaps];
+            pill.className = FlightSim.state.flaps > 0
+                ? 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-sky-300 border-sky-400/40 cursor-pointer'
+                : 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 cursor-pointer';
+        }
+
+        function toggleBrakes() {
+            FlightSim.state.brakes = !FlightSim.state.brakes;
+            const pill = document.getElementById('pill-brake');
+            pill.textContent = FlightSim.state.brakes ? 'BRAKES ON' : 'BRAKES';
+            pill.className = FlightSim.state.brakes
+                ? 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-amber-300 border-amber-400/40 cursor-pointer'
+                : 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 cursor-pointer';
+        }
+
+        function toggleAfterburner() {
+            const s = FlightSim.state;
+            s.afterburner = !s.afterburner;
+            const pill = document.getElementById('pill-ab');
+            if (s.afterburner) {
+                pill.textContent = 'A/B ON';
+                pill.className = 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-orange-300 border-orange-400/70 cursor-pointer';
+                FlightSim.notify('Afterburner engaged — thrust +50%', 'warn');
+            } else {
+                pill.textContent = 'A/B';
+                pill.className = 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 border-orange-400/30 cursor-pointer';
+            }
+        }
+
+        function cycleCamera() {
+            const s = FlightSim.state;
+            s.cameraMode = (s.cameraMode + 1) % 3;
+            const names = ['CHASE', 'COCKPIT', 'ORBIT'];
+            const btn = document.getElementById('btn-cam');
+            btn.textContent = '🎥 ' + names[s.cameraMode];
+        }
+
+        function resetAircraft() {
+            const s = FlightSim.state;
+            s.position.set(0, 2.25, 950);
+            s.velocity.set(0, 0, 0);
+            s.quaternion.identity();
+            s.angVel.set(0, 0, 0);
+            s.throttle = 0;
+            s.afterburner = false;
+            s.pitchInput = 0;
+            s.rollInput = 0;
+            s.yawInput = 0;
+            s.mousePitch = 0;
+            s.mouseRoll = 0;
+            s.gearDown = true;
+            s.flaps = 0;
+            s.brakes = false;
+            s.onGround = true;
+            s.stall = 0;
+            s.stallTime = 0;
+
+            const ab = document.getElementById('pill-ab');
+            if (ab) {
+                ab.textContent = 'A/B';
+                ab.className = 'glass-panel px-2.5 py-1 rounded-lg text-[10px] hud-font font-bold text-slate-400 border-orange-400/30 cursor-pointer';
+            }
+
+            FlightSim.notify('Reset to runway 36 threshold', 'info');
+        }
+
+        // ------------------------------------------------------------------------
+        // 12. CONSOLE
+        // ------------------------------------------------------------------------
+        function logConsole(text, colorClass = 'text-slate-300') {
+            const out = document.getElementById('console-output');
+            if (!out) return;
+            const line = document.createElement('div');
+            line.className = colorClass;
+            line.textContent = '> ' + text;
+            out.appendChild(line);
+            out.scrollTop = out.scrollHeight;
+            if (out.children.length > 60) out.removeChild(out.firstChild);
+        }
+
+        function setupUIEvents() {
+            cacheHud();
+
+            document.getElementById('btn-launch').addEventListener('click', () => {
+                audioEngine.init();
+                const overlay = document.getElementById('start-overlay');
+                overlay.style.opacity = '0';
+                setTimeout(() => overlay.remove(), 500);
+                FlightSim.isRunning = true;
+                FlightSim.notify('Throttle up with "=" then rotate at 60 KTS', 'info');
+            });
+
+            document.getElementById('btn-cam').addEventListener('click', cycleCamera);
+            document.getElementById('btn-reset').addEventListener('click', resetAircraft);
+
+            document.getElementById('env-day').addEventListener('click', () => applyEnvironment('day'));
+            document.getElementById('env-sunset').addEventListener('click', () => applyEnvironment('sunset'));
+            document.getElementById('env-night').addEventListener('click', () => applyEnvironment('night'));
+
+            document.getElementById('btn-mouse-yoke').addEventListener('click', () => {
+                FlightSim.state.mouseYoke = !FlightSim.state.mouseYoke;
+                const lbl = document.getElementById('yoke-label');
+                lbl.textContent = FlightSim.state.mouseYoke ? 'ON' : 'OFF';
+                lbl.className = FlightSim.state.mouseYoke ? 'text-emerald-400 font-bold' : 'text-slate-400';
+                if (!FlightSim.state.mouseYoke) {
+                    FlightSim.state.pitchInput = 0;
+                    FlightSim.state.rollInput = 0;
+                    FlightSim.state.mousePitch = 0;
+                    FlightSim.state.mouseRoll = 0;
+                }
+            });
+
+            document.getElementById('btn-audio').addEventListener('click', (e) => {
+                FlightSim.state.audioMuted = !FlightSim.state.audioMuted;
+                e.currentTarget.textContent = FlightSim.state.audioMuted ? '🔇' : '🔊';
+            });
+
+            document.getElementById('btn-thr-up').addEventListener('click', () => {
+                FlightSim.state.throttle = Math.min(1, FlightSim.state.throttle + 0.2);
+            });
+            document.getElementById('btn-thr-down').addEventListener('click', () => {
+                FlightSim.state.throttle = Math.max(0, FlightSim.state.throttle - 0.2);
+            });
+
+            document.getElementById('pill-gear').addEventListener('click', toggleGear);
+            document.getElementById('pill-flaps').addEventListener('click', cycleFlaps);
+            document.getElementById('pill-brake').addEventListener('click', toggleBrakes);
+            document.getElementById('pill-ab').addEventListener('click', toggleAfterburner);
+
+            const drawer = document.getElementById('mod-drawer');
+            document.getElementById('btn-toggle-mod').addEventListener('click', () => {
+                drawer.classList.toggle('translate-x-[120%]');
+            });
+            document.getElementById('btn-close-mod').addEventListener('click', () => {
+                drawer.classList.add('translate-x-[120%]');
+            });
+
+            document.getElementById('btn-load-sample').addEventListener('click', () => {
+                document.getElementById('script-editor').value =
+`// Custom add-on: wingtip smoke + mild boost
+FlightSim.registerAddon('smoke-trails', {
+  onInit(ctx, sim) {
+    sim._origThrust = sim.config.maxThrust;
+    sim.config.maxThrust = sim._origThrust * 1.15;
+    sim._puffs = [];
+  },
+  onUpdate(dt, sim) {
+    if (sim.state.airspeedKts > 60 && Math.random() < 0.5) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+      );
+      puff.position.copy(sim.state.position);
+      ctx.trackObject(puff);
+      sim._puffs.push({ mesh: puff, life: 1.4 });
+    }
+    for (let i = sim._puffs.length - 1; i >= 0; i--) {
+      const p = sim._puffs[i];
+      p.life -= dt;
+      p.mesh.scale.multiplyScalar(1 + dt * 1.8);
+      p.mesh.material.opacity = Math.max(0, p.life * 0.4);
+      if (p.life <= 0) {
+        sim.scene.remove(p.mesh);
+        sim._puffs.splice(i, 1);
+      }
+    }
+  },
+  onRemove(sim) {
+    sim.config.maxThrust = sim._origThrust || 15000;
+    (sim._puffs || []).forEach(p => sim.scene.remove(p.mesh));
+  }
+});`;
+            });
+
+            document.getElementById('btn-run-script').addEventListener('click', () => {
+                const code = document.getElementById('script-editor').value.trim();
+                if (!code) return;
+                try {
+                    const fn = new Function('FlightSim', 'THREE', code);
+                    fn(FlightSim, THREE);
+                    logConsole('Script executed.', 'text-emerald-400');
+                } catch (err) {
+                    logConsole('Script error: ' + err.message, 'text-red-400');
+                    FlightSim.notify('Script error: ' + err.message, 'error');
+                }
+            });
+
+            document.getElementById('btn-clear-script').addEventListener('click', () => {
+                document.getElementById('script-editor').value = '';
+            });
+
+            window.addEventListener('resize', () => {
+                FlightSim.camera.aspect = window.innerWidth / window.innerHeight;
+                FlightSim.camera.updateProjectionMatrix();
+                FlightSim.renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // ------------------------------------------------------------------------
+        // 13. FRAME LOOP
+        // ------------------------------------------------------------------------
+        function tickSim(dt) {
+            updatePhysics(dt);
+
+            const s = FlightSim.state;
+            const e = new THREE.Euler().setFromQuaternion(s.quaternion, 'YXZ');
+            s.pitchDegDisplay = THREE.MathUtils.radToDeg(e.x);
+            s.rollDegDisplay = THREE.MathUtils.radToDeg(e.z);
+
+            updateAfterburner(dt);
+            updateCheckpoints(dt);
+            audioEngine.update(s.throttle, s.airspeedKts, s.audioMuted, s.afterburner);
+        }
+
+        // Deterministic stepping hook (handy for add-ons and testing)
+        FlightSim.step = function (dt) {
+            tickSim(Math.min(dt || 1 / 60, 0.05));
+        };
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min(FlightSim.clock.getDelta(), 0.05);
+
+            FlightSim.entities.clouds.forEach(c => {
+                c.position.x += dt * 6;
+                if (c.position.x > 9000) c.position.x = -9000;
+            });
+
+            if (FlightSim.isRunning) tickSim(dt);
+
+            FlightSim.hooks.forEach(hook => {
+                if (hook.update) {
+                    try { hook.update(dt, FlightSim); }
+                    catch (e) { console.error('Addon runtime error:', e); }
+                }
+            });
+
+            updateCamera(dt);
+            updateHUD();
+            FlightSim.renderer.render(FlightSim.scene, FlightSim.camera);
+        }
+
+        window.onload = function () {
+            initScene();
+            setupUIEvents();
+            animate();
+            logConsole('AeroSim 3D v2.0 ready. Gates: fly the amber ring first.', 'text-sky-400');
+        };
+    })();
+    </script>
+</body>
+</html>

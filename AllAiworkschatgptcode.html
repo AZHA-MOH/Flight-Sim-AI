@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AZHA Flight Simulator</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden}
+body{background:#07111f;color:#fff;font:15px system-ui,sans-serif}
+#gl{width:100%;height:100%;display:block}
+.top,.stats,.controls,.status{position:absolute;z-index:2;background:rgba(8,20,35,.88);border:1px solid #31516e;backdrop-filter:blur(8px)}
+.top{top:12px;left:12px;right:12px;border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}
+.top h1{font-size:18px;margin:0}.top small{color:#b8c8d8}
+.top a{color:#86d3ff;text-decoration:none;font-weight:700}
+.stats{top:82px;right:12px;border-radius:12px;display:grid;grid-template-columns:repeat(3,1fr);width:min(420px,calc(100% - 24px))}
+.stat{text-align:center;padding:8px}.stat small{display:block;color:#b8c8d8}.stat strong{font-size:22px}
+.controls{left:12px;bottom:12px;border-radius:12px;padding:10px;max-width:calc(100% - 24px)}
+button,input{font:inherit}button{background:#1b4c72;border:1px solid #5ba3d1;color:#fff;border-radius:8px;padding:9px 11px;cursor:pointer}
+button:active{background:#1476bd}.status{left:12px;bottom:82px;border-radius:8px;padding:8px 10px;color:#d4e7f7}
+@media(max-width:600px){.stats{top:70px}.stat strong{font-size:16px}.top small{display:none}.controls{bottom:8px}.status{bottom:76px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<header class="top"><div><h1>AZHA 3D Flight Simulator</h1><small>CRJ-700 experience</small></div><a href="index.html" style="display:inline-block;padding:8px 12px;border:1px solid #49627a;border-radius:8px;background:#20364d;color:#fff;text-decoration:none;font-weight:600">Go back</a></header>
+<section class="stats">
+<div class="stat"><small>AIRSPEED</small><strong id="speed">0</strong><small>KT</small></div>
+<div class="stat"><small>ALTITUDE</small><strong id="alt">0</strong><small>FT</small></div>
+<div class="stat"><small>THROTTLE</small><strong id="thr">0%</strong></div>
+</section>
+<div class="status" id="status">Increase throttle to begin takeoff.</div>
+<section class="controls">
+<button id="start">Start engines</button>
+<button id="reset">Reset</button>
+<label>Throttle <input id="throttle" type="range" min="0" max="100" value="0"></label>
+</section>
+<script>
+(()=>{
+const canvas=document.getElementById('gl');
+const ctx=canvas.getContext('2d');
+const throttle=document.getElementById('throttle');
+const status=document.getElementById('status');
+let started=false,pitch=0,roll=0,throttleValue=0,speed=0,altitude=0,vertical=0,heading=0;
+let keys={},touchX=0,touchY=0;
+
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2);
+  canvas.width=innerWidth*d;
+  canvas.height=innerHeight*d;
+  ctx.setTransform(d,0,0,d,0,0);
+}
+addEventListener('resize',resize);resize();
+
+function reset(){
+  pitch=0;roll=0;speed=0;altitude=0;vertical=0;heading=0;throttleValue=0;
+  throttle.value=0;started=false;
+  status.textContent='Increase throttle to begin takeoff.';
+  updateHud();
+}
+document.getElementById('reset').onclick=reset;
+document.getElementById('start').onclick=()=>{
+  started=!started;
+  status.textContent=started?'Engines running. Increase throttle.':'Engines stopped.';
+};
+throttle.oninput=()=>{throttleValue=Number(throttle.value)/100; if(!started&&throttleValue>0){started=true;status.textContent='Engines running.'}};
+
+addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyS'].includes(e.code))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=false);
+canvas.addEventListener('pointermove',e=>{
+  if(e.pointerType==='touch'||e.buttons===1){touchX=(e.clientX/innerWidth-.5)*2;touchY=(e.clientY/innerHeight-.5)*2}
+});
+
+function update(dt){
+  if(!started){throttleValue=Math.max(0,throttleValue-dt*.15);pitch*=.94;roll*=.94}
+  else throttleValue+=(Number(throttle.value)/100-throttleValue)*dt*2;
+  const targetSpeed=throttleValue*260+(altitude>10?20:0);
+  speed+=(targetSpeed-speed)*dt*.35;
+  pitch+=( ((keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0))*.8-pitch)*dt*2.5;
+  roll+=( ((keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0))*1.2-roll)*dt*2.8;
+  if(touchX||touchY){roll+=(touchX-roll)*dt*2;pitch+=(-touchY-pitch)*dt*2}
+  if(started&&speed>65){
+    const climb=speed>95?(throttleValue*14-pitch*Math.abs(pitch)*55):0;
+    vertical+=(climb-vertical)*dt*1.8;
+    altitude=Math.max(0,altitude+vertical*dt);
+  }
+  heading=(heading+roll*dt*.45)%360;
+  if(speed<10&&altitude<=0){vertical=0}
+  updateHud();
+}
+
+function updateHud(){
+  document.getElementById('speed').textContent=Math.round(speed);
+  document.getElementById('alt').textContent=Math.round(altitude*3.28084);
+  document.getElementById('thr').textContent=Math.round(throttleValue*100)+'%';
+  throttle.style.setProperty('--value',throttleValue);
+  if(started&&altitude>800){status.textContent='Cruising steadily.'}
+  else if(started&&speed>65){status.textContent='Rotate gently and climb.'}
+}
+
+function draw(){
+  const w=innerWidth,h=innerHeight;
+  const horizon=h*.48-pitch*h*.16;
+  const sky=ctx.createLinearGradient(0,0,0,horizon);
+  sky.addColorStop(0,'#55a8dc');sky.addColorStop(1,'#d8efff');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,w,horizon);
+  ctx.save();ctx.translate(w/2,horizon);ctx.rotate(-roll*.025);
+  ctx.fillStyle='#6f9b55';ctx.fillRect(-w*2,0,w*4,h-horizon);
+  ctx.fillStyle='#557f42';ctx.beginPath();ctx.moveTo(-w*2,h*.36);ctx.bezierCurveTo(-w*.8,h*.16, w*.3,h*.28,w*2,h*.12);ctx.lineTo(w*2,h);ctx.lineTo(-w*2,h);ctx.closePath();ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle='rgba(255,255,255,.65)';
+  ctx.lineWidth=2;
+  for(let i=-3;i<=3;i++){ctx.beginPath();ctx.moveTo(w/2+i*45,horizon-8);ctx.lineTo(w/2+i*45,horizon+8);ctx.stroke()}
+  ctx.fillStyle='#e8eef3';
+  ctx.beginPath();ctx.moveTo(w/2,h*.72);ctx.lineTo(w/2-170,h*.72+55);ctx.lineTo(w/2-35,h*.72+18);ctx.lineTo(w/2,h*.66);ctx.lineTo(w/2+35,h*.72+18);ctx.lineTo(w/2+170,h*.72+55);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#26384a';ctx.beginPath();ctx.ellipse(w/2,h*.69,30,60,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#111';ctx.fillRect(w/2-18,h*.72+70,36,12);
+}
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  update(dt);draw();
+  requestAnimationFrame(loop);
+}
+reset();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
